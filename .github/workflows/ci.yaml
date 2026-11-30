@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+
+  docker:
+    name: Docker build & smoke test
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t taskboard-app:ci .
+
+      - name: Run container and wait for healthy
+        run: |
+          docker run -d --name tb -p 3000:3000 taskboard-app:ci
+          for i in $(seq 1 30); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' tb)
+            echo "attempt $i: $status"
+            [ "$status" = "healthy" ] && break
+            sleep 2
+          done
+          if [ "$status" != "healthy" ]; then
+            docker logs tb
+            exit 1
+          fi
+
+      - name: Smoke test the API
+        run: |
+          curl -fsS localhost:3000/healthz
+          curl -fsS localhost:3000/api/info
