@@ -80,3 +80,4 @@ function createApp({ store, state = { shuttingDown: false } }) {
 }
 
 module.exports = { createApp };
+const unused = 1;
