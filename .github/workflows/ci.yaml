@@ -45,6 +45,24 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+          format: table
+          output: trivy-repo-report.txt
+
+      - name: Add Trivy repo report to run summary
+        if: ${{ !cancelled() }}
+        run: |
+          echo '## Trivy repo scan' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat trivy-repo-report.txt >> "$GITHUB_STEP_SUMMARY" || echo 'No report generated' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Trivy repo report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-repo-report
+          path: trivy-repo-report.txt
+          retention-days: 30
 
   docker:
     name: Docker build & smoke test
@@ -84,3 +102,20 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+          format: table
+          output: trivy-image-report.txt
+      - name: Add Trivy image report to run summary
+        if: ${{ !cancelled() }}
+        run: |
+          echo '## Trivy image scan' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat trivy-image-report.txt >> "$GITHUB_STEP_SUMMARY" || echo 'No report generated' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Trivy image report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-image-report
+          path: trivy-image-report.txt
+          retention-days: 30
