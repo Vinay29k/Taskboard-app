@@ -35,14 +35,15 @@ function isInvalidId(err) {
 }
 
 function createPostgresStore(connectionString) {
-    // Without a listener, an 'error' on an idle client (e.g. Postgres restart)
+  const pool = new Pool({ connectionString, max: 10 });
+
+  // Without a listener, an 'error' on an idle client (e.g. Postgres restart)
   // is thrown as an uncaught exception and crashes the process.
   // The pool discards the broken client and reconnects on the next query;
   // /readyz reports not-ready while the database is unavailable.
   pool.on('error', (err) => {
     logger.error('postgres idle client error', { error: err.message, code: err.code });
   });
-  const pool = new Pool({ connectionString, max: 10 });
 
   return {
     kind: 'postgres',
