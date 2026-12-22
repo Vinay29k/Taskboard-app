@@ -1,0 +1,20 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: taskboard
+  namespace: taskboard
+  labels:
+    app.kubernetes.io/name: taskboard
+spec:
+  ingressClassName: nginx          # which controller handles this Ingress
+  rules:
+    - host: taskboard.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: taskboard    # the Service, NOT the pods
+                port:
+                  name: http       # the named port on your Service

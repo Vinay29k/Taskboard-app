@@ -22,6 +22,7 @@ taskboard-app/
 ├── deploy/
 │   ├── linux/             # nginx + systemd for a bare Linux host
 │   └── docker/            # nginx config used by docker compose
+├── k8s/                   # Kubernetes manifests (namespace, Postgres, app, Ingress)
 ├── Dockerfile             # App image (non-root, with HEALTHCHECK)
 ├── docker-compose.yml     # nginx + app + PostgreSQL stack
 ├── .dockerignore
@@ -40,8 +41,8 @@ taskboard-app/
 | `DATABASE_URL`        | *(empty)*     | PostgreSQL URL. Empty = in-memory store              |
 | `APP_VERSION`         | from package  | Version string shown in `/api/info`                  |
 | `SHUTDOWN_TIMEOUT_MS` | `10000`       | Max time for graceful shutdown                       |
-| `POSTGRES_USER`       | *(none)*      | Compose only: DB user, also used to build `DATABASE_URL` |
-| `POSTGRES_PASSWORD`   | *(none)*      | Compose only: DB password. Keep it in `.env`, never commit it |
+| `POSTGRES_USER`       | *(none)*      | Compose / K8s: DB user, also used to build `DATABASE_URL` |
+| `POSTGRES_PASSWORD`   | *(none)*      | Compose / K8s: DB password. `.env` or a K8s Secret, never commit it |
 
 ## Endpoints
 
@@ -106,6 +107,52 @@ docker run --rm -p 3001:3000 taskboard-app
 ```
 
 The image runs as the non-root `node` user and has a `HEALTHCHECK` on `/healthz`.
+
+## Run on Kubernetes (minikube)
+
+Manifests in [`k8s/`](k8s/) are applied in file-name order:
+
+| File                | Objects                                                        |
+|---------------------|----------------------------------------------------------------|
+| `00-namespace.yaml` | Namespace `taskboard`                                          |
+| `10-postgres.yaml`  | Headless Service + StatefulSet `postgres` (1Gi PVC per pod)    |
+| `20-app.yaml`       | Deployment `taskboard` (2 replicas, image by `sha-` tag) + Service |
+| `30-ingress.yaml`   | Ingress `taskboard.local` → Service `taskboard`                |
+
+The database Secret is **not** in git. Create it once per cluster:
+
+```bash
+minikube start --cpus=2 --memory=3072
+minikube addons enable ingress
+
+kubectl apply -f k8s/00-namespace.yaml
+kubectl -n taskboard create secret generic postgres-credentials \
+  --from-literal=POSTGRES_USER=taskboard \
+  --from-literal=POSTGRES_PASSWORD='<choose-a-password>' \
+  --from-literal=POSTGRES_DB=taskboard
+
+kubectl apply -f k8s/
+kubectl -n taskboard rollout status deploy/taskboard
+```
+
+Reach it through the Ingress (from the same machine/WSL as minikube):
+
+```bash
+echo "$(minikube ip) taskboard.local" | sudo tee -a /etc/hosts
+curl http://taskboard.local/api/info
+```
+
+Or without the Ingress: `kubectl -n taskboard port-forward svc/taskboard 3001:80`.
+
+Notes:
+
+- The app pods run as non-root with a read-only root filesystem and all
+  capabilities dropped. `/healthz` is the liveness probe, `/readyz` the
+  readiness probe (pods leave the Service while the database is down).
+- To deploy a new version, change the image tag (and `APP_VERSION`) in
+  `20-app.yaml` and apply. Roll back with `kubectl -n taskboard rollout undo deploy/taskboard`,
+  then fix git so the next apply doesn't roll forward again.
+- Deleting the namespace or the PVC deletes the database (reclaim policy `Delete`).
 
 ## Run on a Linux host
 
