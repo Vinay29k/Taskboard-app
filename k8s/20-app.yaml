@@ -1,0 +1,105 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: taskboard
+  namespace: taskboard
+  labels:
+    app.kubernetes.io/name: taskboard
+    app.kubernetes.io/part-of: taskboard
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: taskboard
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: taskboard
+        app.kubernetes.io/part-of: taskboard
+    spec:
+      terminationGracePeriodSeconds: 30  #  This allows the application to gracefully shut down within 30 seconds when the pod is terminated
+      securityContext:
+        runAsNonRoot: true  #  This ensures that the container runs as a non-root user for security purposes
+        runAsUser: 1000    #  This sets the user ID to 1000, which is a common non-root user ID in many Linux distributions
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ghcr.io/vinay29k/taskboard-app:sha-dee27c5
+          imagePullPolicy: IfNotPresent   #  This ensures that the image is pulled only if it is not already present on the node, which can help reduce unnecessary network traffic and speed up pod startup times
+          ports:
+            - name: http
+              containerPort: 3000
+          
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: LOG_LEVEL
+              value: info
+            - name: APP_VERSION
+              value: sha-dee27c5
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_DB
+            - name: DATABASE_URL
+              value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)"
+          readinessProbe:   #  This probe checks if the application is ready to serve traffic. It uses an HTTP GET request to the /readyz endpoint on the http port. If the application is not ready, Kubernetes will not send traffic to this pod.
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:   #  This probe checks if the application is healthy. It uses an HTTP GET request to the /healthz endpoint on the http port. If the application is not healthy, Kubernetes will restart the pod.
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:  #  This defines lifecycle hooks for the container. The preStop hook is executed before the container is terminated, allowing it to perform any necessary cleanup or shutdown tasks. In this case, it simply sleeps for 5 seconds to give the application time to gracefully shut down.
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: taskboard
+  namespace: taskboard
+  labels:
+    app.kubernetes.io/name: taskboard
+    app.kubernetes.io/part-of: taskboard
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+  selector:
+    app.kubernetes.io/name: taskboard
