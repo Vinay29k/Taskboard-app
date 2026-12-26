@@ -22,7 +22,8 @@ taskboard-app/
 ├── deploy/
 │   ├── linux/             # nginx + systemd for a bare Linux host
 │   └── docker/            # nginx config used by docker compose
-├── k8s/                   # Kubernetes manifests (namespace, Postgres, app, Ingress)
+├── charts/taskboard/      # Helm chart (the way to deploy to Kubernetes)
+├── k8s/                   # Plain Kubernetes manifests (reference only)
 ├── Dockerfile             # App image (non-root, with HEALTHCHECK)
 ├── docker-compose.yml     # nginx + app + PostgreSQL stack
 ├── .dockerignore
@@ -108,31 +109,33 @@ docker run --rm -p 3001:3000 taskboard-app
 
 The image runs as the non-root `node` user and has a `HEALTHCHECK` on `/healthz`.
 
-## Run on Kubernetes (minikube)
+## Run on Kubernetes (minikube) with Helm
 
-Manifests in [`k8s/`](k8s/) are applied in file-name order:
+The Helm chart in [`charts/taskboard/`](charts/taskboard/) is the way to deploy
+to Kubernetes. It creates:
 
-| File                | Objects                                                        |
-|---------------------|----------------------------------------------------------------|
-| `00-namespace.yaml` | Namespace `taskboard`                                          |
-| `10-postgres.yaml`  | Headless Service + StatefulSet `postgres` (1Gi PVC per pod)    |
-| `20-app.yaml`       | Deployment `taskboard` (2 replicas, image by `sha-` tag) + Service |
-| `30-ingress.yaml`   | Ingress `taskboard.local` → Service `taskboard`                |
+| Template          | Objects                                                              |
+|-------------------|----------------------------------------------------------------------|
+| `deployment.yaml` | Deployment `taskboard` (startup, readiness and liveness probes)      |
+| `service.yaml`    | ClusterIP Service `taskboard` (port 80 → 3000)                       |
+| `ingress.yaml`    | Ingress `taskboard.local` (if `ingress.enabled`)                     |
+| `postgres.yaml`   | Headless Service + StatefulSet `postgres`, 1Gi PVC (if `postgres.enabled`) |
 
-The database Secret is **not** in git. Create it once per cluster:
+The database Secret is **not** in git and not in the chart. Create the
+namespace and the Secret once per cluster, then install:
 
 ```bash
 minikube start --cpus=2 --memory=3072
 minikube addons enable ingress
 
-kubectl apply -f k8s/00-namespace.yaml
+kubectl create namespace taskboard
 kubectl -n taskboard create secret generic postgres-credentials \
   --from-literal=POSTGRES_USER=taskboard \
   --from-literal=POSTGRES_PASSWORD='<choose-a-password>' \
   --from-literal=POSTGRES_DB=taskboard
 
-kubectl apply -f k8s/
-kubectl -n taskboard rollout status deploy/taskboard
+helm lint charts/taskboard
+helm upgrade --install taskboard charts/taskboard -n taskboard --wait
 ```
 
 Reach it through the Ingress (from the same machine/WSL as minikube):
@@ -144,15 +147,43 @@ curl http://taskboard.local/api/info
 
 Or without the Ingress: `kubectl -n taskboard port-forward svc/taskboard 3001:80`.
 
+### Main values
+
+| Value                     | Default                          | Description                                  |
+|---------------------------|----------------------------------|----------------------------------------------|
+| `replicaCount`            | `2`                              | App replicas                                 |
+| `image.repository`        | `ghcr.io/vinay29k/taskboard-app` | Image                                        |
+| `image.tag`               | chart `appVersion`               | Image tag (`sha-<commit>`), also `APP_VERSION` |
+| `app.logLevel`            | `info`                           | `LOG_LEVEL`                                  |
+| `ingress.enabled` / `.host` | `true` / `taskboard.local`     | Ingress on/off and hostname                  |
+| `postgres.enabled`        | `true`                           | In-cluster Postgres. `false` = in-memory store |
+| `postgres.existingSecret` | `postgres-credentials`           | Secret with `POSTGRES_USER/PASSWORD/DB`      |
+| `postgres.name`           | `postgres`                       | **Don't change** on a running install: the PVC name depends on it |
+
+### Day-2 operations
+
+```bash
+helm upgrade taskboard charts/taskboard -n taskboard --set image.tag=sha-<commit> --wait   # deploy a new version
+helm history taskboard -n taskboard                                                       # revisions
+helm rollback taskboard <revision> -n taskboard --wait                                    # roll back the whole release
+helm template taskboard charts/taskboard -n taskboard | kubectl diff -f -                 # preview changes
+```
+
 Notes:
 
-- The app pods run as non-root with a read-only root filesystem and all
-  capabilities dropped. `/healthz` is the liveness probe, `/readyz` the
-  readiness probe (pods leave the Service while the database is down).
-- To deploy a new version, change the image tag (and `APP_VERSION`) in
-  `20-app.yaml` and apply. Roll back with `kubectl -n taskboard rollout undo deploy/taskboard`,
-  then fix git so the next apply doesn't roll forward again.
-- Deleting the namespace or the PVC deletes the database (reclaim policy `Delete`).
+- The app runs as non-root with a read-only root filesystem and all capabilities
+  dropped; Postgres runs as uid 70 the same way.
+- The PVC is created by the StatefulSet, not by the chart, so `helm uninstall`
+  does **not** delete the data. Deleting the PVC or the namespace does
+  (reclaim policy `Delete`).
+
+### Plain manifests (`k8s/`, reference only)
+
+[`k8s/`](k8s/) contains the same app as plain manifests, kept for learning and
+comparison. **Don't `kubectl apply -f k8s/` to a cluster where the Helm release
+is installed**: both tools would manage the same objects and fight over their
+fields. Use one or the other per cluster. They are not kept in sync
+automatically; the chart is the source of truth.
 
 ## Run on a Linux host
 
