@@ -1,0 +1,39 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/vinay29k/taskboard-app
+  tag: ""                      # empty = use .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+app:
+  nodeEnv: production
+  logLevel: info
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+service:
+  port: 80
+
+ingress:
+  enabled: true
+  className: nginx
+  host: taskboard.local
+
+postgres:
+  enabled: true
+  name: postgres               # DON'T change: the PVC name data-postgres-0 depends on it
+  image: postgres:16-alpine
+  existingSecret: postgres-credentials   # created with kubectl, never stored in the chart
+  storage: 1Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi

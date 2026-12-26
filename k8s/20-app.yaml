@@ -56,6 +56,10 @@ spec:
                   key: POSTGRES_DB
             - name: DATABASE_URL
               value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)"
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 24        # up to 2 min to start; then normal liveness takes over
           readinessProbe:   #  This probe checks if the application is ready to serve traffic. It uses an HTTP GET request to the /readyz endpoint on the http port. If the application is not ready, Kubernetes will not send traffic to this pod.
             httpGet:
               path: /readyz

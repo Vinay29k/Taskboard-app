@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "taskboard.appSelector" . | nindent 4 }}
+    {{- include "taskboard.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "taskboard.appSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "taskboard.appSelector" . | nindent 8 }}
+        app.kubernetes.io/part-of: taskboard
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      terminationGracePeriodSeconds: 30  #  This allows the application to gracefully shut down within 30 seconds when the pod is terminated
+      securityContext:
+        runAsNonRoot: true  #  This ensures that the container runs as a non-root user
+        runAsUser: 1000    #  This sets the user ID to 1000, which is a common non-root user ID in many Linux distributions
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: "{{ .Values.image.repository }}:{{ include "taskboard.imageTag" . }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}   #  This ensures that the image is pulled only if it is not already present on the node, which can help reduce unnecessary network traffic and speed up pod startup times
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: NODE_ENV
+              value: {{ .Values.app.nodeEnv | quote }}
+            - name: LOG_LEVEL
+              value: {{ .Values.app.logLevel | quote }}
+            - name: APP_VERSION
+              value: {{ include "taskboard.imageTag" . | quote }}
+            {{- if .Values.postgres.enabled }}
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgres.existingSecret }}
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgres.existingSecret }}
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgres.existingSecret }}
+                  key: POSTGRES_DB
+            - name: DATABASE_URL
+              value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@{{ .Values.postgres.name }}:5432/$(POSTGRES_DB)"
+            {{- end }}
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24        # up to 2 min to start; then normal liveness takes over
+          readinessProbe:   #  This probe checks if the application is ready to serve traffic. It uses an HTTP GET request to the /readyz endpoint on the http port. If the application is not ready, Kubernetes will not send traffic to this pod.
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          livenessProbe:   #  Restarts the container if /healthz stops answering (hung process). Starts only after the startupProbe succeeded.
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

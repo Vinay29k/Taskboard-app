@@ -1,0 +1,20 @@
+# Dev: 1 replica, in-memory store (no Postgres, no Secret needed), no Ingress, debug logs
+replicaCount: 1
+
+app:
+  nodeEnv: development
+  logLevel: debug
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 256Mi
+
+ingress:
+  enabled: false
+
+postgres:
+  enabled: false
