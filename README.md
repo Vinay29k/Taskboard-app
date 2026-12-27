@@ -22,6 +22,7 @@ taskboard-app/
 ├── deploy/
 │   ├── linux/             # nginx + systemd for a bare Linux host
 │   └── docker/            # nginx config used by docker compose
+├── argocd/                # Argo CD Application (GitOps: syncs charts/taskboard from main)
 ├── charts/taskboard/      # Helm chart (the way to deploy to Kubernetes)
 ├── k8s/                   # Plain Kubernetes manifests (reference only)
 ├── Dockerfile             # App image (non-root, with HEALTHCHECK)
@@ -112,7 +113,8 @@ The image runs as the non-root `node` user and has a `HEALTHCHECK` on `/healthz`
 ## Run on Kubernetes (minikube) with Helm
 
 The Helm chart in [`charts/taskboard/`](charts/taskboard/) is the way to deploy
-to Kubernetes. It creates:
+to Kubernetes. The `helm` commands below are for a cluster **without** Argo CD;
+with Argo CD, see [GitOps with Argo CD](#gitops-with-argo-cd). The chart creates:
 
 | Template          | Objects                                                              |
 |-------------------|----------------------------------------------------------------------|
@@ -184,6 +186,48 @@ comparison. **Don't `kubectl apply -f k8s/` to a cluster where the Helm release
 is installed**: both tools would manage the same objects and fight over their
 fields. Use one or the other per cluster. They are not kept in sync
 automatically; the chart is the source of truth.
+
+## GitOps with Argo CD
+
+On the minikube cluster the chart is deployed by **Argo CD**, not by running
+`helm` by hand. [`argocd/taskboard.yaml`](argocd/taskboard.yaml) is an Argo CD
+`Application` that renders `charts/taskboard` from the `main` branch (release
+name `taskboard`) into the `taskboard` namespace, with automated sync:
+
+- **automated**: a merge to `main` is deployed automatically (Argo CD polls git
+  about every 3 minutes).
+- **selfHeal**: manual changes in the cluster (`kubectl scale`, `kubectl edit`)
+  are reverted to what git says.
+- **prune**: objects removed from the chart are deleted. Only objects tracked by
+  this Application are pruned; the Postgres PVC and the `postgres-credentials`
+  Secret are not.
+
+Install Argo CD (version pinned to match the `argocd` CLI) and register the app:
+
+```bash
+kubectl create namespace argocd
+kubectl apply -n argocd --server-side --force-conflicts \
+  -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.5.6/manifests/install.yaml
+
+kubectl -n argocd port-forward svc/argocd-server 8443:443   # UI: https://localhost:8443
+argocd admin initial-password -n argocd                      # then change it and delete the initial secret
+
+# namespace + postgres-credentials Secret as in the Helm section above, then:
+kubectl apply -f argocd/taskboard.yaml
+argocd app get taskboard
+```
+
+Day-2 with GitOps:
+
+| Task | How |
+|------|-----|
+| Deploy a new version | PR that changes `appVersion` / `image.tag` in the chart → merge → Argo CD syncs |
+| Roll back | `git revert` the change → PR → merge |
+| Check status | `argocd app get taskboard`, `argocd app diff taskboard`, or the UI |
+| Emergency manual change | not possible while `selfHeal` is on; change git instead |
+
+**Don't run `helm upgrade/rollback/uninstall` or `kubectl apply -f k8s/` against
+this namespace** while the Application exists: Argo CD owns these objects.
 
 ## Run on a Linux host
 
