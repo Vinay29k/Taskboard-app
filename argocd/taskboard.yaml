@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taskboard
+  namespace: argocd                  # Applications live in Argo CD's namespace
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Vinay29k/Taskboard-app.git   # public repo: no credentials needed
+    targetRevision: main             # branch Argo CD follows
+    path: charts/taskboard           # Argo CD sees Chart.yaml → renders it with Helm
+    helm:
+      releaseName: taskboard         # MUST match: {{ .Release.Name }} names the Deployment/Service/Ingress
+      valueFiles:
+        - values.yaml
+  destination:
+    server: https://kubernetes.default.svc   # this cluster
+    namespace: taskboard
+  syncPolicy:
+    automated:
+      prune: true        # delete objects that were REMOVED from git
+      selfHeal: true     # undo manual changes in the cluster (drift)
