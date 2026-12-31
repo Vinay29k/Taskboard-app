@@ -12,5 +12,8 @@ spec:
     - name: http
       port: {{ .Values.service.port }}
       targetPort: http
+    - name: metrics
+      port: {{ .Values.metrics.port }}
+      targetPort: metrics
   selector:
     {{- include "taskboard.appSelector" . | nindent 4 }}
