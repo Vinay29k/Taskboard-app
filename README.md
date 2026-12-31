@@ -38,6 +38,7 @@ taskboard-app/
 | Variable              | Default       | Description                                          |
 |-----------------------|---------------|------------------------------------------------------|
 | `PORT`                | `3000`        | HTTP port                                            |
+| `METRICS_PORT`        | `9091`        | Port for `GET /metrics` (kept off the public Service/Ingress) |
 | `HOST`                | `0.0.0.0`     | Bind address                                         |
 | `NODE_ENV`            | `development` | Environment name (shown in the UI footer)            |
 | `LOG_LEVEL`           | `info`        | `debug`, `info`, `warn`, `error`, `silent`           |
@@ -60,7 +61,7 @@ taskboard-app/
 | GET    | `/api/info`       | Version, environment, hostname, storage     |
 | GET    | `/healthz`        | Liveness probe                              |
 | GET    | `/readyz`         | Readiness probe (checks the database)       |
-| GET    | `/metrics`        | Prometheus metrics                          |
+| GET    | `/metrics`        | Prometheus metrics, **only on `METRICS_PORT` (9091)**, not on the public port |
 
 `status` ∈ `todo | in_progress | done`, `priority` ∈ `low | medium | high`.
 

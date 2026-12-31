@@ -7,6 +7,8 @@ const nodeEnv = process.env.NODE_ENV || 'development';
 module.exports = {
   nodeEnv,
   port: parseInt(process.env.PORT || '3000', 10),
+  // Prometheus metrics are served on their own port, never through the public Service/Ingress.
+  metricsPort: parseInt(process.env.METRICS_PORT || '9091', 10),
   host: process.env.HOST || '0.0.0.0',
   // Empty DATABASE_URL => in-memory store (data is lost on restart).
   // Example: postgres://taskboard:secret@localhost:5432/taskboard

@@ -1,5 +1,5 @@
 const request = require('supertest');
-const { createApp } = require('../src/app');
+const { createApp, createMetricsApp } = require('../src/app');
 const { createMemoryStore } = require('../src/store/memoryStore');
 
 function buildApp(state) {
@@ -24,13 +24,18 @@ describe('health endpoints', () => {
     expect(res.status).toBe(503);
   });
 
-  test('GET /metrics exposes Prometheus metrics', async () => {
+  test('GET /metrics on the metrics app exposes Prometheus metrics', async () => {
     const app = buildApp();
     await request(app).get('/api/tasks');
-    const res = await request(app).get('/metrics');
+    const res = await request(createMetricsApp()).get('/metrics');
     expect(res.status).toBe(200);
     expect(res.text).toContain('http_request_duration_seconds');
     expect(res.text).toContain('taskboard_tasks_created_total');
+  });
+
+  test('GET /metrics is NOT served on the public app', async () => {
+    const res = await request(buildApp()).get('/metrics');
+    expect(res.status).toBe(404);
   });
 
   test('GET /api/info returns app info', async () => {
