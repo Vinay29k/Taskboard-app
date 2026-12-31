@@ -18,3 +18,7 @@ ingress:
 
 postgres:
   enabled: false
+
+metrics:
+  serviceMonitor:
+    enabled: false

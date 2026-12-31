@@ -37,3 +37,9 @@ postgres:
       memory: 256Mi
     limits:
       memory: 512Mi
+
+metrics:
+  serviceMonitor:
+    enabled: true          # requires Prometheus Operator CRDs in the cluster
+    interval: 30s
+
