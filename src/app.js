@@ -10,7 +10,7 @@ const { register, metricsMiddleware } = require('./metrics');
 const { healthRouter } = require('./routes/health');
 const { tasksRouter } = require('./routes/tasks');
 
-const QUIET_PATHS = new Set(['/healthz', '/readyz', '/metrics']);
+const QUIET_PATHS = new Set(['/healthz', '/readyz']);
 
 function requestLogger(req, res, next) {
   const start = process.hrtime.bigint();
@@ -36,11 +36,6 @@ function createApp({ store, state = { shuttingDown: false } }) {
   app.use(requestLogger);
 
   app.use(healthRouter(store, state));
-
-  app.get('/metrics', async (req, res) => {
-    res.set('Content-Type', register.contentType);
-    res.send(await register.metrics());
-  });
 
   // Handy later: shows WHICH container/pod answered (watch it change behind a load balancer).
   app.get('/api/info', (req, res) => {
@@ -79,4 +74,16 @@ function createApp({ store, state = { shuttingDown: false } }) {
   return app;
 }
 
-module.exports = { createApp };
+// Separate tiny app for metrics, listening on config.metricsPort.
+// Prometheus scrapes it pod-to-pod; users can't reach it via the Ingress.
+function createMetricsApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.get('/metrics', async (req, res) => {
+    res.set('Content-Type', register.contentType);
+    res.send(await register.metrics());
+  });
+  return app;
+}
+
+module.exports = { createApp, createMetricsApp };

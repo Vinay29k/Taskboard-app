@@ -1,7 +1,7 @@
 // Entry point: connects storage, starts the HTTP server, and handles graceful shutdown.
 const config = require('./config');
 const logger = require('./logger');
-const { createApp } = require('./app');
+const { createApp, createMetricsApp } = require('./app');
 const { createStore } = require('./store');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -36,6 +36,10 @@ async function main() {
     });
   });
 
+  const metricsServer = createMetricsApp().listen(config.metricsPort, config.host, () => {
+    logger.info('metrics server started', { url: `http://${config.host}:${config.metricsPort}/metrics` });
+  });
+
   // SIGTERM is what Docker/Kubernetes send when stopping a container.
   const shutdown = (signal) => {
     if (state.shuttingDown) return;
@@ -48,6 +52,7 @@ async function main() {
     }, config.shutdownTimeoutMs).unref();
 
     server.close(async () => {
+      metricsServer.close();
       await store.close();
       logger.info('shutdown complete');
       process.exit(0);

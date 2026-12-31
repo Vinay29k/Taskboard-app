@@ -83,7 +83,7 @@ jobs:
 
       - name: Run container and wait for healthy
         run: |
-          docker run -d --name tb -p 3000:3000 taskboard-app:ci
+          docker run -d --name tb -p 3000:3000 -p 9091:9091 taskboard-app:ci
           for i in $(seq 1 30); do
             status=$(docker inspect -f '{{.State.Health.Status}}' tb)
             echo "attempt $i: $status"
@@ -99,6 +99,9 @@ jobs:
         run: |
           curl -fsS localhost:3000/healthz
           curl -fsS localhost:3000/api/info
+          # metrics only on the separate port, never on the public one
+          curl -fsS localhost:9091/metrics | grep -q http_request_duration_seconds
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3000/metrics)" = "404"
 
       - name: Trivy image scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
