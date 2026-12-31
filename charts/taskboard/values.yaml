@@ -41,6 +41,5 @@ postgres:
 metrics:
   port: 9091
   serviceMonitor:
-    enabled: true          # requires Prometheus Operator CRDs in the cluster
+    enabled: false         # paused; true requires the Prometheus Operator CRDs (kube-prometheus-stack)
     interval: 30s
-

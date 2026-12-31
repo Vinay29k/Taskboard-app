@@ -25,7 +25,6 @@ taskboard-app/
 ├── argocd/                # Argo CD Application (GitOps: syncs charts/taskboard from main)
 ├── charts/taskboard/      # Helm chart (the way to deploy to Kubernetes)
 ├── k8s/                   # Plain Kubernetes manifests (reference only)
-├── monitoring/            # kube-prometheus-stack values (Prometheus + Grafana)
 ├── Dockerfile             # App image (non-root, with HEALTHCHECK)
 ├── docker-compose.yml     # nginx + app + PostgreSQL stack
 ├── .dockerignore
@@ -124,7 +123,7 @@ with Argo CD, see [GitOps with Argo CD](#gitops-with-argo-cd). The chart creates
 | `service.yaml`    | ClusterIP Service `taskboard` (port 80 → 3000)                       |
 | `ingress.yaml`    | Ingress `taskboard.local` (if `ingress.enabled`)                     |
 | `postgres.yaml`   | Headless Service + StatefulSet `postgres`, 1Gi PVC (if `postgres.enabled`) |
-| `servicemonitor.yaml` | ServiceMonitor `taskboard` (if `metrics.serviceMonitor.enabled`; needs the Prometheus Operator CRDs) |
+| `servicemonitor.yaml` | ServiceMonitor `taskboard` for Prometheus (off by default; needs the Prometheus Operator CRDs) |
 
 The database Secret is **not** in git and not in the chart. Create the
 namespace and the Secret once per cluster, then install:
@@ -164,7 +163,8 @@ Or without the Ingress: `kubectl -n taskboard port-forward svc/taskboard 3001:80
 | `postgres.enabled`        | `true`                           | In-cluster Postgres. `false` = in-memory store |
 | `postgres.existingSecret` | `postgres-credentials`           | Secret with `POSTGRES_USER/PASSWORD/DB`      |
 | `postgres.name`           | `postgres`                       | **Don't change** on a running install: the PVC name depends on it |
-| `metrics.serviceMonitor.enabled` | `true` (`false` in values-dev) | Create a ServiceMonitor so Prometheus scrapes `/metrics` |
+| `metrics.port`            | `9091`                           | `METRICS_PORT`; Service port `metrics` (not exposed by the Ingress) |
+| `metrics.serviceMonitor.enabled` | `false`                 | Create a ServiceMonitor so Prometheus scrapes `/metrics` on the metrics port |
 
 ### Day-2 operations
 
@@ -232,52 +232,6 @@ Day-2 with GitOps:
 
 **Don't run `helm upgrade/rollback/uninstall` or `kubectl apply -f k8s/` against
 this namespace** while the Application exists: Argo CD owns these objects.
-
-## Monitoring with Prometheus and Grafana
-
-The app exposes Prometheus metrics at `GET /metrics` ([`src/metrics.js`](src/metrics.js)):
-`http_request_duration_seconds` (histogram by `method`, `route`, `status_code`),
-`taskboard_tasks_created_total`, `taskboard_tasks_deleted_total` and the Node.js
-default metrics.
-
-On minikube they are collected by
-[kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack)
-(Prometheus Operator, Prometheus, Grafana, Alertmanager, kube-state-metrics,
-node-exporter), installed with Helm into the `monitoring` namespace using
-[`monitoring/kube-prometheus-stack-values.yaml`](monitoring/kube-prometheus-stack-values.yaml)
-(trimmed for a 2 CPU / 3 GB node). The Grafana admin password comes from a
-Secret created with kubectl, never from git:
-
-```bash
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo update
-
-kubectl create namespace monitoring
-kubectl -n monitoring create secret generic grafana-admin \
-  --from-literal=admin-user=admin \
-  --from-literal=admin-password="$(openssl rand -base64 18)"
-
-helm upgrade --install kps prometheus-community/kube-prometheus-stack \
-  -n monitoring --version 96.14.0 \
-  -f monitoring/kube-prometheus-stack-values.yaml --wait --timeout 10m
-```
-
-The app chart's ServiceMonitor (deployed by Argo CD with the app) tells
-Prometheus to scrape every app pod on the Service port `http`. Prometheus picks
-up ServiceMonitors from all namespaces (`*SelectorNilUsesHelmValues: false`).
-
-```bash
-kubectl -n monitoring port-forward svc/kps-kube-prometheus-stack-prometheus 9090:9090   # http://localhost:9090
-kubectl -n monitoring port-forward svc/kps-grafana 3003:80                              # http://localhost:3003
-kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d; echo
-```
-
-Useful queries:
-
-```promql
-up{namespace="taskboard"}                                                  # 1 per app pod
-sum by (route) (rate(http_request_duration_seconds_count{namespace="taskboard"}[5m]))
-```
 
 ## Run on a Linux host
 
