@@ -39,6 +39,7 @@ postgres:
       memory: 512Mi
 
 metrics:
+  port: 9091
   serviceMonitor:
     enabled: true          # requires Prometheus Operator CRDs in the cluster
     interval: 30s
